@@ -104,6 +104,12 @@ endif()
 
 # Build library
 add_library(socketpoll STATIC ${POLL_SRC} ${SOCKET_SRC})
+
+if(NOT SOCKETPOLL_IS_TOP_LEVEL)
+else()
+    set_target_properties(socketpoll PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
+
 target_include_directories(socketpoll PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
