@@ -123,41 +123,65 @@ void Socket::connect(const std::string& host, uint16_t port) {
         throw std::runtime_error("connect failed");
 }
 
-socket_size_t Socket::recv(void* buffer, size_t size) {
+IoResult Socket::recv(void* buffer, size_t size) {
     if (m_fd == INVALID_SOCKET_FD)
         throw std::runtime_error("recv on invalid socket");
 
-    socket_size_t bytes = ::recv(m_fd, static_cast<char*>(buffer), static_cast<int>(size), 0);
-    if (bytes < 0) {
-        if (WSAGetLastError() == WSAEWOULDBLOCK)
-            return 0; // not an error, just no data
-        throw std::runtime_error("recv failed");
+    int bytes = ::recv(m_fd, static_cast<char*>(buffer), static_cast<int>(size), 0);
+
+    if (bytes > 0) {
+        return {IoStatus::DATA, static_cast<socket_size_t>(bytes)};
     }
-    return bytes;
+
+    if (bytes == 0) {
+        return {IoStatus::CLOSED, 0};
+    }
+
+    int err = WSAGetLastError();
+
+    if (err == WSAEWOULDBLOCK) {
+        return {IoStatus::WOULD_BLOCK, 0};
+    }
+
+    throw std::runtime_error("recv failed, WSA error: " + std::to_string(err));
 }
 
-socket_size_t Socket::recv(std::string& out, size_t max_size) {
+IoResult Socket::recv(std::string& out, size_t max_size) {
     std::vector<char> buffer(max_size);
-    socket_size_t     bytes = recv(buffer.data(), buffer.size());
-    if (bytes > 0) {
-        out.assign(buffer.data(), bytes);
+
+    IoResult result = recv(buffer.data(), buffer.size());
+
+    if (result.status == IoStatus::DATA && result.bytes > 0) {
+        out.append(buffer.data(), result.bytes);
     }
-    return bytes;
+
+    return result;
 }
-socket_size_t Socket::send(const void* data, size_t size) {
+
+IoResult Socket::send(const void* data, size_t size) {
     if (m_fd == INVALID_SOCKET_FD)
         throw std::runtime_error("send on invalid socket");
 
-    socket_size_t sent = ::send(m_fd, static_cast<const char*>(data), static_cast<int>(size), 0);
-    if (sent < 0) {
-        if (WSAGetLastError() == WSAEWOULDBLOCK) {
-            return 0;
-        }
-        throw std::runtime_error("send failed");
+    int sent = ::send(m_fd, static_cast<const char*>(data), static_cast<int>(size), 0);
+
+    if (sent > 0) {
+        return {IoStatus::DATA, static_cast<socket_size_t>(sent)};
     }
-    return sent;
+
+    if (sent == 0) {
+        return {IoStatus::CLOSED, 0};
+    }
+
+    int err = WSAGetLastError();
+
+    if (err == WSAEWOULDBLOCK) {
+        return {IoStatus::WOULD_BLOCK, 0};
+    }
+
+    throw std::runtime_error("send failed, WSA error: " + std::to_string(err));
 }
-socket_size_t Socket::send(const std::string& data) {
+
+IoResult Socket::send(const std::string& data) {
     return send(data.data(), data.size());
 }
 

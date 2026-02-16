@@ -17,6 +17,17 @@ using socket_t                       = int;
 constexpr socket_t INVALID_SOCKET_FD = -1;
 #endif
 
+enum class IoStatus {
+    DATA,
+    WOULD_BLOCK,
+    CLOSED
+};
+
+struct IoResult {
+    IoStatus      status;
+    socket_size_t bytes;
+};
+
 class Socket {
   public:
     Socket();
@@ -43,10 +54,10 @@ class Socket {
     Socket accept();
     void   connect(const std::string& host, uint16_t port);
 
-    socket_size_t recv(void* buffer, size_t size);
-    socket_size_t recv(std::string& out, size_t max_size = 4096);
-    socket_size_t send(const void* data, size_t size);
-    socket_size_t send(const std::string& data);
+    IoResult recv(void* buffer, size_t size);
+    IoResult recv(std::string& out, size_t max_size = 4096);
+    IoResult send(const void* data, size_t size);
+    IoResult send(const std::string& data);
 
   private:
     socket_t m_fd;

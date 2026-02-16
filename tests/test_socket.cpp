@@ -182,18 +182,18 @@ TEST_CASE("Socket: Send and receive") {
             client.create();
             client.connect("127.0.0.1", port);
 
-            const char*   msg  = "Hello";
-            socket_size_t sent = client.send(msg, strlen(msg));
-            REQUIRE(sent == static_cast<socket_size_t>(strlen(msg)));
+            const char* msg  = "Hello";
+            IoResult    sent = client.send(msg, strlen(msg));
+            REQUIRE(sent.bytes == static_cast<socket_size_t>(strlen(msg)));
 
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         });
 
         Socket accepted = server.accept();
 
-        char          buffer[256] = {0};
-        socket_size_t received    = accepted.recv(buffer, sizeof(buffer) - 1);
-        REQUIRE(received > 0);
+        char     buffer[256] = {0};
+        IoResult received    = accepted.recv(buffer, sizeof(buffer) - 1);
+        REQUIRE(received.bytes > 0);
         REQUIRE(std::string(buffer) == "Hello");
 
         client_thread.join();
@@ -212,18 +212,18 @@ TEST_CASE("Socket: Send and receive") {
             client.create();
             client.connect("127.0.0.1", port);
 
-            std::string   msg  = "Hello";
-            socket_size_t sent = client.send(msg);
-            REQUIRE(sent == static_cast<socket_size_t>(msg.size()));
+            std::string msg  = "Hello";
+            IoResult    sent = client.send(msg);
+            REQUIRE(sent.bytes == static_cast<socket_size_t>(msg.size()));
 
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         });
 
         Socket accepted = server.accept();
 
-        std::string   received_data;
-        socket_size_t received = accepted.recv(received_data);
-        REQUIRE(received > 0);
+        std::string received_data;
+        IoResult    received = accepted.recv(received_data);
+        REQUIRE(received.bytes > 0);
         REQUIRE(received_data == "Hello");
 
         client_thread.join();

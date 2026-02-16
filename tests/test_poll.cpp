@@ -204,9 +204,9 @@ TEST_CASE("EventPoll: Integration with socket") {
         REQUIRE(events.size() > 0);
         REQUIRE(events[0].fd == accepted.fd());
 
-        std::string   data;
-        socket_size_t received = accepted.recv(data);
-        REQUIRE(received > 0);
+        std::string data;
+        IoResult    received = accepted.recv(data);
+        REQUIRE(received.bytes > 0);
         REQUIRE(data == "Test");
 
         client_thread.join();

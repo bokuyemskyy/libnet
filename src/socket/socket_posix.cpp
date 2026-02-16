@@ -116,41 +116,61 @@ void Socket::connect(const std::string& host, uint16_t port) {
         throw std::runtime_error("connect failed: " + std::string(strerror(errno)));
 }
 
-socket_size_t Socket::recv(void* buffer, size_t size) {
+IoResult Socket::recv(void* buffer, size_t size) {
     if (m_fd == INVALID_SOCKET_FD)
         throw std::runtime_error("recv on invalid socket");
 
     ssize_t bytes = ::recv(m_fd, buffer, size, 0);
-    if (bytes < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return 0; // not an error, just no data
-        throw std::runtime_error("recv failed: " + std::string(strerror(errno)));
+
+    if (bytes > 0) {
+        return {IoStatus::DATA, static_cast<socket_size_t>(bytes)};
     }
-    return bytes;
+
+    if (bytes == 0) {
+        return {IoStatus::CLOSED, 0};
+    }
+
+    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        return {IoStatus::WOULD_BLOCK, 0};
+    }
+
+    throw std::runtime_error("recv failed: " + std::string(strerror(errno)));
 }
 
-socket_size_t Socket::recv(std::string& out, size_t max_size) {
+IoResult Socket::recv(std::string& out, size_t max_size) {
     std::vector<char> buffer(max_size);
-    ssize_t           bytes = recv(buffer.data(), buffer.size());
-    if (bytes > 0) {
-        out.assign(buffer.data(), bytes);
+
+    IoResult result = recv(buffer.data(), buffer.size());
+
+    if (result.status == IoStatus::DATA && result.bytes > 0) {
+        out.append(buffer.data(), result.bytes);
     }
-    return bytes;
+
+    return result;
 }
-socket_size_t Socket::send(const void* data, size_t size) {
+
+IoResult Socket::send(const void* data, size_t size) {
     if (m_fd == INVALID_SOCKET_FD)
         throw std::runtime_error("send on invalid socket");
 
     ssize_t sent = ::send(m_fd, data, size, 0);
-    if (sent < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return 0;
-        }
-        throw std::runtime_error("send failed: " + std::string(strerror(errno)));
+
+    if (sent > 0) {
+        return {IoStatus::DATA, static_cast<socket_size_t>(sent)};
     }
-    return sent;
+
+    if (sent == 0) {
+        return {IoStatus::CLOSED, 0};
+    }
+
+    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        return {IoStatus::WOULD_BLOCK, 0};
+    }
+
+    throw std::runtime_error("send failed: " + std::string(strerror(errno)));
 }
-socket_size_t Socket::send(const std::string& data) {
+
+IoResult Socket::send(const std::string& data) {
     return send(data.data(), data.size());
 }
 
