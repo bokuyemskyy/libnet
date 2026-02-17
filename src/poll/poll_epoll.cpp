@@ -30,23 +30,29 @@ struct EventPoll::Impl {
 
     static uint32_t toNative(PollEvent event) {
         uint32_t native = 0;
-        if (event & PollEvent::READ)
+
+        if ((event & PollEvent::READ) != PollEvent::NONE)
             native |= EPOLLIN;
-        if (event & PollEvent::WRITE)
+        if ((event & PollEvent::WRITE) != PollEvent::NONE)
             native |= EPOLLOUT;
-        if (event & PollEvent::ERR)
+        if ((event & PollEvent::ERR) != PollEvent::NONE)
             native |= (EPOLLERR | EPOLLHUP);
+        if ((event & PollEvent::ONESHOT) != PollEvent::NONE)
+            native |= EPOLLONESHOT;
+
         return native;
     }
 
     static PollEvent fromNative(uint32_t native) {
-        uint8_t res = PollEvent::NONE;
+        PollEvent res = PollEvent::NONE;
+
         if (native & EPOLLIN)
             res |= PollEvent::READ;
         if (native & EPOLLOUT)
             res |= PollEvent::WRITE;
         if (native & (EPOLLERR | EPOLLHUP))
             res |= PollEvent::ERR;
+
         return static_cast<PollEvent>(res);
     }
 };
@@ -62,8 +68,14 @@ void EventPoll::addFd(socket_t fd, PollEvent event) {
     ev.events  = Impl::toNative(event);
     ev.data.fd = fd;
 
-    if (epoll_ctl(m_pimpl->epoll_fd, EPOLL_CTL_ADD, fd, &ev) == -1)
-        throw std::runtime_error(strerror(errno));
+    if (epoll_ctl(m_pimpl->epoll_fd, EPOLL_CTL_ADD, fd, &ev) == -1) {
+        if (errno == EEXIST) {
+            if (epoll_ctl(m_pimpl->epoll_fd, EPOLL_CTL_MOD, fd, &ev) == -1)
+                throw std::runtime_error(strerror(errno));
+        } else {
+            throw std::runtime_error(strerror(errno));
+        }
+    }
 }
 
 void EventPoll::modifyFd(socket_t fd, PollEvent event) {

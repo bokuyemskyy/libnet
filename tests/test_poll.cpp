@@ -79,7 +79,7 @@ TEST_CASE("EventPoll: Events") {
         const auto& events = poll.events();
         REQUIRE(events.size() > 0);
         REQUIRE(events[0].fd == server.fd());
-        REQUIRE((events[0].events & PollEvent::READ) != 0);
+        REQUIRE((events[0].events & PollEvent::READ) != PollEvent::NONE);
 
         client_thread.join();
     }
@@ -137,7 +137,7 @@ TEST_CASE("EventPoll: Events") {
         for (const auto& event : events) {
             if (event.fd == s2.fd()) {
                 found_s2 = true;
-                REQUIRE((event.events & PollEvent::WRITE) != 0);
+                REQUIRE((event.events & PollEvent::WRITE) != PollEvent::NONE);
             }
         }
         REQUIRE(found_s2);
@@ -210,5 +210,80 @@ TEST_CASE("EventPoll: Integration with socket") {
         REQUIRE(data == "Test");
 
         client_thread.join();
+    }
+}
+
+TEST_CASE("EventPoll: Oneshot behavior") {
+    uint16_t port = findAvailablePort();
+
+    SECTION("Oneshot fires only once") {
+        Socket server;
+        server.create();
+        server.setReuseAddr(true);
+        server.bind("127.0.0.1", port);
+        server.listen();
+
+        std::thread client_thread([&]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            Socket client;
+            client.create();
+            client.connect("127.0.0.1", port);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        });
+
+        EventPoll poll;
+        poll.addFd(server.fd(), PollEvent::READ | PollEvent::ONESHOT);
+
+        poll.wait(1000);
+        const auto& events1 = poll.events();
+
+        REQUIRE(events1.size() > 0);
+        REQUIRE(events1[0].fd == server.fd());
+        REQUIRE((events1[0].events & PollEvent::READ) != PollEvent::NONE);
+
+        poll.wait(100);
+        const auto& events2 = poll.events();
+
+        REQUIRE(events2.empty());
+
+        client_thread.join();
+    }
+    SECTION("Oneshot rearm") {
+        Socket server;
+        server.create();
+        server.setReuseAddr(true);
+        server.bind("127.0.0.1", port);
+        server.listen();
+
+        EventPoll poll;
+        poll.addFd(server.fd(), PollEvent::READ | PollEvent::ONESHOT);
+
+        std::thread client_thread([&]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            Socket client;
+            client.create();
+            client.connect("127.0.0.1", port);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        });
+
+        poll.wait(1000);
+        REQUIRE(!poll.events().empty());
+
+        client_thread.join();
+
+        poll.addFd(server.fd(), PollEvent::READ | PollEvent::ONESHOT);
+
+        std::thread client_thread2([&]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            Socket client;
+            client.create();
+            client.connect("127.0.0.1", port);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        });
+
+        poll.wait(1000);
+        REQUIRE(!poll.events().empty());
+
+        client_thread2.join();
     }
 }

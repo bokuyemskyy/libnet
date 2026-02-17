@@ -20,19 +20,15 @@ struct EventPoll::Impl {
             close(m_kqueue_fd);
     }
 
-    static short toNative(PollEvent event) {
-        if ((event & PollEvent::READ) != 0)
-            return EVFILT_READ;
-        if ((event & PollEvent::WRITE) != 0)
-            return EVFILT_WRITE;
-        throw std::runtime_error("kqueue event " + std::to_string(event) + " is not implemented");
-    }
     static PollEvent fromNative(short native) {
-        if (native == EVFILT_READ)
-            return PollEvent::READ;
-        if (native == EVFILT_WRITE)
-            return PollEvent::WRITE;
-        throw std::runtime_error("kqueue event " + std::to_string(native) + " is not implemented");
+        switch (native) {
+            case EVFILT_READ:
+                return PollEvent::READ;
+            case EVFILT_WRITE:
+                return PollEvent::WRITE;
+            default:
+                return PollEvent::NONE; // Other, non-implemented flags
+        }
     }
 };
 
@@ -41,14 +37,20 @@ EventPoll::~EventPoll() = default;
 
 void EventPoll::addFd(socket_t fd, PollEvent event) {
     std::unique_lock<std::mutex> lock(m_pimpl->mutex);
-    struct kevent                changes[2];
-    int                          n = 0;
 
-    if ((event & PollEvent::READ) != 0) {
-        EV_SET(&changes[n++], fd, EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, (void*)(intptr_t)fd);
+    struct kevent changes[2];
+    int           n = 0;
+
+    bool     oneshot = (event & PollEvent::ONESHOT) != PollEvent::NONE;
+    uint16_t flags   = EV_ADD | EV_ENABLE;
+    if (oneshot)
+        flags |= EV_ONESHOT;
+
+    if ((event & PollEvent::READ) != PollEvent::NONE) {
+        EV_SET(&changes[n++], fd, EVFILT_READ, flags, 0, 0, (void*)(intptr_t)fd);
     }
-    if ((event & PollEvent::WRITE) != 0) {
-        EV_SET(&changes[n++], fd, EVFILT_WRITE, EV_ADD | EV_ENABLE, 0, 0, (void*)(intptr_t)fd);
+    if ((event & PollEvent::WRITE) != PollEvent::NONE) {
+        EV_SET(&changes[n++], fd, EVFILT_WRITE, flags, 0, 0, (void*)(intptr_t)fd);
     }
 
     if (n > 0 && kevent(m_pimpl->m_kqueue_fd, changes, n, NULL, 0, NULL) == -1) {
@@ -62,14 +64,19 @@ void EventPoll::modifyFd(socket_t fd, PollEvent event) {
     struct kevent changes[2];
     int           n = 0;
 
-    if (event & PollEvent::READ) {
-        EV_SET(&changes[n++], fd, EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, (void*)(intptr_t)fd);
+    bool     oneshot = (event & PollEvent::ONESHOT) != PollEvent::NONE;
+    uint16_t flags   = EV_ADD | EV_ENABLE;
+    if (oneshot)
+        flags |= EV_ONESHOT;
+
+    if ((event & PollEvent::READ) != PollEvent::NONE) {
+        EV_SET(&changes[n++], fd, EVFILT_READ, flags, 0, 0, (void*)(intptr_t)fd);
     } else {
         EV_SET(&changes[n++], fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
     }
 
-    if (event & PollEvent::WRITE) {
-        EV_SET(&changes[n++], fd, EVFILT_WRITE, EV_ADD | EV_ENABLE, 0, 0, (void*)(intptr_t)fd);
+    if ((event & PollEvent::WRITE) != PollEvent::NONE) {
+        EV_SET(&changes[n++], fd, EVFILT_WRITE, flags, 0, 0, (void*)(intptr_t)fd);
     } else {
         EV_SET(&changes[n++], fd, EVFILT_WRITE, EV_DELETE, 0, 0, NULL);
     }
@@ -82,11 +89,11 @@ void EventPoll::removeFd(socket_t fd) {
 
     struct kevent changes[2];
 
-    // try to remove both events
+    // Try to remove both events
     EV_SET(&changes[0], fd, EVFILT_READ, EV_DELETE, 0, 0, NULL);
     EV_SET(&changes[1], fd, EVFILT_WRITE, EV_DELETE, 0, 0, NULL);
 
-    // dont throw an exception because the fd might have had only one of two filters active
+    // Dont throw an exception because the fd might have had only one of two filters active
     kevent(m_pimpl->m_kqueue_fd, changes, 2, NULL, 0, NULL);
 }
 

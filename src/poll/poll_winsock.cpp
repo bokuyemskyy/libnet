@@ -20,17 +20,17 @@ struct EventPoll::Impl {
 
     static short toNative(PollEvent event) {
         short native = 0;
-        if (event & PollEvent::READ)
+        if ((event & PollEvent::READ) != PollEvent::NONE)
             native |= POLLRDNORM | POLLRDBAND;
-        if (event & PollEvent::WRITE)
+        if ((event & PollEvent::WRITE) != PollEvent::NONE)
             native |= POLLWRNORM;
-        if (event & PollEvent::ERR)
+        if ((event & PollEvent::ERR) != PollEvent::NONE)
             native |= POLLERR | POLLHUP;
         return native;
     }
 
     static PollEvent fromNative(short native) {
-        uint8_t res = PollEvent::NONE;
+        PollEvent res = PollEvent::NONE;
         if (native & (POLLRDNORM | POLLRDBAND))
             res |= PollEvent::READ;
         if (native & POLLWRNORM)
@@ -109,10 +109,30 @@ void EventPoll::wait(int timeout_ms) {
     std::unique_lock<std::mutex> lock(m_pimpl->mutex);
     m_pimpl->active_events.clear();
 
+    bool rebuild_needed = false;
+
     for (const auto& pfd : poll_fds_copy) {
         if (pfd.revents != 0) {
-            m_pimpl->active_events.push_back({pfd.fd, Impl::fromNative(pfd.revents)});
+
+            PollEvent triggered = Impl::fromNative(pfd.revents);
+
+            auto it = m_pimpl->fd_map.find(pfd.fd);
+            if (it != m_pimpl->fd_map.end()) {
+
+                bool oneshot = (it->second & PollEvent::ONESHOT) != PollEvent::NONE;
+
+                m_pimpl->active_events.push_back({pfd.fd, triggered});
+
+                if (oneshot) {
+                    m_pimpl->fd_map.erase(it);
+                    rebuild_needed = true;
+                }
+            }
         }
+    }
+
+    if (rebuild_needed) {
+        m_pimpl->rebuildPollArray();
     }
 }
 

@@ -6,12 +6,31 @@
 #include <memory>
 #include <vector>
 
-enum PollEvent : uint8_t {
-    NONE  = 0,
-    READ  = 1 << 0,
-    WRITE = 1 << 1,
-    ERR   = 1 << 2
+enum class PollEvent : uint8_t {
+    NONE    = 0,
+    READ    = 1 << 0,
+    WRITE   = 1 << 1,
+    ERR     = 1 << 2,
+    ONESHOT = 1 << 3
 };
+
+inline PollEvent operator|(PollEvent a, PollEvent b) {
+    return static_cast<PollEvent>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b));
+}
+
+inline PollEvent operator&(PollEvent a, PollEvent b) {
+    return static_cast<PollEvent>(static_cast<uint8_t>(a) & static_cast<uint8_t>(b));
+}
+
+inline PollEvent& operator|=(PollEvent& a, PollEvent b) {
+    a = a | b;
+    return a;
+}
+
+inline PollEvent& operator&=(PollEvent& a, PollEvent b) {
+    a = a & b;
+    return a;
+}
 
 class EventPoll {
   public:
